@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MOODWAVE — how does the world feel right now?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Serif+Display:ital@0;1&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --accent: #ff6b6b; --glow: rgba(255,107,107,0.35); --speed: 0.9s; }
+  html { height: 100%; }
+  body {
+    min-height: 100%; overflow-x: hidden;
+    font-family: 'Space Mono', monospace;
+    color: #f0eee8; background: #0a0a12; cursor: crosshair;
+    transition: background 0.7s ease;
+  }
+  #flash { position: fixed; inset: 0; z-index: 100; pointer-events: none; opacity: 0; mix-blend-mode: screen; }
+  #bg-canvas { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+  #colour-ring { position: fixed; z-index: 99; border-radius: 50%; pointer-events: none; opacity: 0; transform: scale(0); border: 3px solid var(--accent); }
+  .noise-overlay {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none; opacity: 0.5;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  }
+  #app { position: relative; z-index: 2; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2rem 1rem; }
+  .logo { font-family: 'Bebas Neue', sans-serif; font-size: clamp(3rem,10vw,7rem); letter-spacing: 0.12em; line-height: 1; color: #f0eee8; user-select: none; position: relative; }
+  .logo span { color: var(--accent); transition: color var(--speed) ease; }
+  .logo-glow { position: absolute; inset: -20px; border-radius: 12px; opacity: 0.28; filter: blur(45px); background: var(--accent); z-index: -1; transition: background var(--speed) ease; }
+  .tagline { font-family: 'DM Serif Display', serif; font-style: italic; font-size: clamp(0.85rem,2vw,1.05rem); color: rgba(240,238,232,0.42); letter-spacing: 0.05em; margin-top: 0.5rem; text-align: center; }
+  #dominant-display { margin: 2.2rem 0 1.6rem; text-align: center; }
+  #dominant-label { font-size: 0.65rem; letter-spacing: 0.35em; color: rgba(240,238,232,0.38); text-transform: uppercase; margin-bottom: 0.3rem; }
+  #dominant-mood { font-family: 'DM Serif Display', serif; font-size: clamp(2rem,6vw,3.5rem); color: var(--accent); transition: color var(--speed) ease; display: inline-block; }
+  #dominant-mood.pop { animation: moodPop 0.45s ease; }
+  @keyframes moodPop { 0%{transform:scale(1) rotate(0deg);} 35%{transform:scale(1.22) rotate(-2deg);} 65%{transform:scale(0.96) rotate(1deg);} 100%{transform:scale(1) rotate(0deg);} }
+  #vote-section { width: 100%; max-width: 760px; }
+  #vote-section h2 { font-size: 0.65rem; letter-spacing: 0.38em; color: rgba(240,238,232,0.33); text-transform: uppercase; text-align: center; margin-bottom: 1.5rem; }
+  .mood-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(130px,1fr)); gap: 0.85rem; }
+  .mood-btn {
+    position: relative; overflow: hidden; background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.07); border-radius: 14px;
+    padding: 1.2rem 0.8rem 1rem; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 0.45rem;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  }
+  .mood-btn:hover { transform: translateY(-5px) scale(1.04); border-color: var(--btn-color,var(--accent)); box-shadow: 0 10px 35px var(--btn-glow,var(--glow)); background: rgba(255,255,255,0.07); }
+  .mood-btn:active { transform: scale(0.95); }
+  .mood-btn.voted { border-color: var(--btn-color,var(--accent)); background: rgba(255,255,255,0.07); box-shadow: 0 0 26px var(--btn-glow,var(--glow)); }
+  .mood-btn.voted::after { content: '✓'; position: absolute; top: 0.45rem; right: 0.55rem; font-size: 0.6rem; color: var(--btn-color,var(--accent)); }
+  .emoji { font-size: 2.1rem; line-height: 1; transition: transform 0.28s ease; filter: drop-shadow(0 0 6px rgba(255,255,255,0.1)); }
+  .mood-btn:hover .emoji { transform: scale(1.22) rotate(-6deg); }
+  .mood-name { font-size: 0.65rem; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(240,238,232,0.78); }
+  .vote-bar-wrap { width: 100%; height: 3px; background: rgba(255,255,255,0.07); border-radius: 99px; overflow: hidden; margin-top: 0.3rem; }
+  .vote-bar { height: 100%; background: var(--btn-color,var(--accent)); border-radius: 99px; width: 0%; transition: width 0.7s cubic-bezier(0.34,1.56,0.64,1); }
+  .vote-count { font-size: 0.6rem; color: rgba(240,238,232,0.38); letter-spacing: 0.08em; }
+  .ripple { position: absolute; border-radius: 50%; background: var(--btn-color,var(--accent)); opacity: 0.3; transform: scale(0); animation: rippleAnim 0.55s ease-out forwards; pointer-events: none; }
+  @keyframes rippleAnim { to { transform: scale(4.5); opacity: 0; } }
+  #stats-bar { margin-top: 2.2rem; display: flex; gap: 2rem; flex-wrap: wrap; justify-content: center; font-size: 0.68rem; letter-spacing: 0.2em; text-transform: uppercase; color: rgba(240,238,232,0.36); }
+  #stats-bar span { display: flex; align-items: center; gap: 0.4rem; }
+  #stats-bar strong { color: rgba(240,238,232,0.88); font-size: 0.9rem; font-family: 'Bebas Neue', sans-serif; letter-spacing: 0.12em; transition: color var(--speed) ease; }
+  .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pulse 2s infinite; transition: background var(--speed) ease; }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:0.3;transform:scale(0.6);} }
+  .orb { position: fixed; border-radius: 50%; filter: blur(90px); pointer-events: none; z-index: 0; animation: floatOrb linear infinite; transition: background var(--speed) ease; }
+  @keyframes floatOrb { 0%{transform:translate(0,0) scale(1);} 33%{transform:translate(50px,-70px) scale(1.12);} 66%{transform:translate(-35px,40px) scale(0.93);} 100%{transform:translate(0,0) scale(1);} }
+  #blend-bar { width: 100%; height: 4px; border-radius: 99px; overflow: hidden; display: flex; margin: 1.2rem 0 0; opacity: 0.65; }
+  .blend-seg { height: 100%; transition: width 0.8s cubic-bezier(0.34,1.2,0.64,1); }
+  #loading { position: fixed; inset: 0; z-index: 200; background: #0a0a12; display: flex; align-items: center; justify-content: center; font-family: 'Bebas Neue', sans-serif; font-size: 1.5rem; letter-spacing: 0.3em; color: rgba(240,238,232,0.4); transition: opacity 0.6s ease; }
+  ::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-thumb{background:var(--accent);border-radius:4px;}
+</style>
+</head>
+<body>
+
+<div id="loading">CONNECTING…</div>
+<div id="flash"></div>
+<div id="colour-ring"></div>
+<canvas id="bg-canvas"></canvas>
+<div class="noise-overlay"></div>
+<div class="orb" id="orb1" style="width:550px;height:550px;top:-120px;left:-180px;animation-duration:19s;opacity:0.14"></div>
+<div class="orb" id="orb2" style="width:400px;height:400px;bottom:-100px;right:-120px;animation-duration:24s;animation-delay:-9s;opacity:0.12"></div>
+<div class="orb" id="orb3" style="width:280px;height:280px;top:38%;left:48%;animation-duration:15s;animation-delay:-5s;opacity:0.09"></div>
+
+<div id="app">
+  <header style="text-align:center;margin-bottom:0.3rem">
+    <div class="logo">MOOD<span>WAVE</span><div class="logo-glow"></div></div>
+    <p class="tagline">a collective emotional pulse — cast your vibe</p>
+  </header>
+  <div id="dominant-display">
+    <div id="dominant-label">the world feels</div>
+    <div id="dominant-mood">—</div>
+  </div>
+  <section id="vote-section">
+    <h2>what are you feeling right now?</h2>
+    <div class="mood-grid" id="mood-grid"></div>
+    <div id="blend-bar"></div>
+  </section>
+  <div id="stats-bar">
+    <span><span class="pulse-dot" id="dot"></span>live votes:&nbsp;<strong id="total-votes">0</strong></span>
+    <span>your mood:&nbsp;<strong id="your-mood-display">none yet</strong></span>
+    <span>energy:&nbsp;<strong id="energy-display">—</strong></span>
+  </div>
+</div>
+
+<script type="module">
+// ── FIREBASE ───────────────────────────────────────────
+import { initializeApp }          from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+import { getDatabase, ref, onValue, runTransaction }
+                                   from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+const firebaseConfig = {
+  apiKey:            "AIzaSyCxJeTImNs9_wO-MOyg-rtMKy62EtpOBlM",
+  authDomain:        "moodwave-de959.firebaseapp.com",
+  databaseURL:       "https://moodwave-de959-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:         "moodwave-de959",
+  storageBucket:     "moodwave-de959.firebasestorage.app",
+  messagingSenderId: "1037879312095",
+  appId:             "1:1037879312095:web:845eb86bf0037a1417336a"
+};
+
+const app      = initializeApp(firebaseConfig);
+const db       = getDatabase(app);
+const votesRef = ref(db, 'votes');
+
+// ── MOOD DATA ──────────────────────────────────────────
+const MOODS = [
+  { id:'ecstatic',   emoji:'🤩', name:'Ecstatic',   energy:'electric',  accent:'#c084fc', bg:'#0e0718', glow:'rgba(192,132,252,0.38)', wave:'rgba(192,132,252,0.055)', particle:'#d8b4fe' },
+  { id:'joyful',     emoji:'😄', name:'Joyful',     energy:'radiant',   accent:'#84cc16', bg:'#061200', glow:'rgba(132,204,22,0.33)',  wave:'rgba(132,204,22,0.045)',  particle:'#bef264' },
+  { id:'calm',       emoji:'😌', name:'Calm',       energy:'serene',    accent:'#38bdf8', bg:'#00101a', glow:'rgba(56,189,248,0.33)',  wave:'rgba(56,189,248,0.045)',  particle:'#7dd3fc' },
+  { id:'focused',    emoji:'🎯', name:'Focused',    energy:'sharp',     accent:'#facc15', bg:'#0d0c00', glow:'rgba(250,204,21,0.33)',  wave:'rgba(250,204,21,0.045)',  particle:'#fde047' },
+  { id:'romantic',   emoji:'🥰', name:'Romantic',   energy:'warm',      accent:'#fb7185', bg:'#1a0008', glow:'rgba(251,113,133,0.38)', wave:'rgba(251,113,133,0.05)',  particle:'#fda4af' },
+  { id:'anxious',    emoji:'😰', name:'Anxious',    energy:'tense',     accent:'#fb923c', bg:'#120800', glow:'rgba(251,146,60,0.36)',  wave:'rgba(251,146,60,0.048)',  particle:'#fdba74' },
+  { id:'melancholy', emoji:'😔', name:'Melancholy', energy:'deep',      accent:'#818cf8', bg:'#08080f', glow:'rgba(129,140,248,0.33)', wave:'rgba(129,140,248,0.045)', particle:'#a5b4fc' },
+  { id:'rage',       emoji:'🤬', name:'Rage',       energy:'fierce',    accent:'#ef4444', bg:'#150000', glow:'rgba(239,68,68,0.42)',   wave:'rgba(239,68,68,0.055)',   particle:'#fca5a5' },
+  { id:'bored',      emoji:'😑', name:'Bored',      energy:'flat',      accent:'#94a3b8', bg:'#0c0c0c', glow:'rgba(148,163,184,0.22)', wave:'rgba(148,163,184,0.038)', particle:'#cbd5e1' },
+  { id:'grateful',   emoji:'🙏', name:'Grateful',   energy:'golden',    accent:'#f59e0b', bg:'#100800', glow:'rgba(245,158,11,0.36)',  wave:'rgba(245,158,11,0.048)',  particle:'#fcd34d' },
+];
+
+// ── STATE ──────────────────────────────────────────────
+const MK = 'moodwave_mv4';
+let votes  = {};
+let myVote = localStorage.getItem(MK) || null;
+
+MOODS.forEach(m => votes[m.id] = 0); // init zeroes
+
+const tot = () => Object.values(votes).reduce((a,b)=>a+b,0);
+const mx  = () => Math.max(...Object.values(votes));
+function dominant(){ let b=null,bv=-1; MOODS.forEach(m=>{if(votes[m.id]>bv){bv=votes[m.id];b=m;}}); return b; }
+
+// ── COLOUR MATH ────────────────────────────────────────
+function h2r(hex){ const h=hex.replace('#',''); return [parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]; }
+function r2h(r,g,b){ return '#'+[r,g,b].map(v=>Math.round(Math.min(255,Math.max(0,v))).toString(16).padStart(2,'0')).join(''); }
+function weightedBlend(key){
+  const t=tot(); if(!t) return MOODS[0][key];
+  let r=0,g=0,b=0;
+  MOODS.forEach(m=>{ const w=votes[m.id]/t; const [mr,mg,mb]=h2r(m[key]); r+=mr*w; g+=mg*w; b+=mb*w; });
+  return r2h(r,g,b);
+}
+
+// ── CANVAS ─────────────────────────────────────────────
+const cv=document.getElementById('bg-canvas'), cx=cv.getContext('2d');
+let particles=[], pcol='#ff6b6b', wcol='rgba(255,107,107,0.05)', wo=0;
+function rsz(){ cv.width=innerWidth; cv.height=innerHeight; }
+rsz(); window.addEventListener('resize',rsz);
+
+class P {
+  constructor(opts={}){
+    if(opts.burst){
+      Object.assign(this,{x:opts.x,y:opts.y,vx:(Math.random()-0.5)*3.5,vy:-(Math.random()*3.5+1),
+        r:Math.random()*3+1,alpha:0.9,life:75,age:0,color:opts.color,burst:true});
+    } else { this.reset(true); }
+  }
+  reset(init=false){
+    Object.assign(this,{x:Math.random()*cv.width,y:init?Math.random()*cv.height:cv.height+10,
+      vx:(Math.random()-0.5)*0.35,vy:-(Math.random()*0.5+0.15),
+      r:Math.random()*1.8+0.4,alpha:Math.random()*0.5+0.1,
+      life:Math.random()*270+130,age:init?Math.random()*200:0,color:null,burst:false});
+  }
+  update(){ this.x+=this.vx; this.y+=this.vy; this.age++; if(!this.burst&&this.age>this.life) this.reset(); }
+  draw(){
+    if(this.age>this.life) return;
+    const prog=this.age/this.life;
+    const a=this.burst?this.alpha*(1-prog):this.alpha*(1-Math.pow(prog*2-1,4));
+    cx.beginPath(); cx.arc(this.x,this.y,this.r,0,Math.PI*2);
+    cx.fillStyle=this.color||pcol; cx.globalAlpha=Math.max(0,a); cx.fill(); cx.globalAlpha=1;
+  }
+}
+for(let i=0;i<100;i++) particles.push(new P());
+
+function drawWaves(){
+  wo+=0.007;
+  for(let w=0;w<3;w++){
+    const amp=28+w*12,freq=0.0055-w*0.0008,phase=wo+w*1.3,yb=cv.height*(0.45+w*0.18);
+    cx.beginPath(); cx.moveTo(0,yb);
+    for(let x=0;x<=cv.width;x+=5) cx.lineTo(x,yb+Math.sin(x*freq+phase)*amp+Math.sin(x*freq*1.6+phase*0.7)*(amp*0.35));
+    cx.lineTo(cv.width,cv.height); cx.lineTo(0,cv.height); cx.closePath();
+    cx.fillStyle=wcol; cx.fill();
+  }
+}
+function anim(){
+  cx.clearRect(0,0,cv.width,cv.height); drawWaves();
+  particles=particles.filter(p=>!(p.burst&&p.age>p.life));
+  particles.forEach(p=>{p.update();p.draw();}); requestAnimationFrame(anim);
+}
+anim();
+
+// ── THEME ──────────────────────────────────────────────
+function applyTheme(){
+  const dom=dominant(); if(!dom) return;
+  document.body.style.background=weightedBlend('bg');
+  document.documentElement.style.setProperty('--accent',dom.accent);
+  document.documentElement.style.setProperty('--glow',dom.glow);
+  pcol=dom.particle; wcol=dom.wave;
+  document.getElementById('orb1').style.background=dom.accent;
+  document.getElementById('orb2').style.background=dom.particle;
+  document.getElementById('orb3').style.background=dom.glow;
+  document.querySelector('.logo-glow').style.background=dom.accent;
+  document.querySelector('.logo span').style.color=dom.accent;
+  document.getElementById('dot').style.background=dom.accent;
+  document.getElementById('dominant-mood').style.color=dom.accent;
+}
+
+const flashEl=document.getElementById('flash'), ringEl=document.getElementById('colour-ring');
+function triggerFlash(color){
+  flashEl.style.transition='none'; flashEl.style.background=color; flashEl.style.opacity='0.2';
+  void flashEl.offsetWidth; flashEl.style.transition='opacity 0.85s ease'; flashEl.style.opacity='0';
+}
+function triggerRing(x,y,color){
+  const maxR=Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y))*2;
+  ringEl.style.transition='none'; ringEl.style.borderColor=color;
+  ringEl.style.boxShadow=`0 0 40px ${color}, inset 0 0 30px ${color}`;
+  ringEl.style.width='20px'; ringEl.style.height='20px';
+  ringEl.style.left=(x-10)+'px'; ringEl.style.top=(y-10)+'px';
+  ringEl.style.opacity='0.75'; ringEl.style.transform='scale(1)';
+  void ringEl.offsetWidth;
+  ringEl.style.transition='transform 0.72s cubic-bezier(0.15,0.8,0.35,1), opacity 0.72s ease';
+  ringEl.style.transform=`scale(${maxR/10})`; ringEl.style.opacity='0';
+}
+
+function updateBlendBar(){
+  const bar=document.getElementById('blend-bar'), t=tot(); if(!t) return;
+  bar.innerHTML='';
+  MOODS.forEach(m=>{
+    const seg=document.createElement('div');
+    seg.className='blend-seg'; seg.style.background=m.accent;
+    seg.style.width=((votes[m.id]/t)*100)+'%'; seg.title=m.name;
+    bar.appendChild(seg);
+  });
+}
+
+// ── GRID ───────────────────────────────────────────────
+const grid=document.getElementById('mood-grid');
+function buildGrid(){
+  grid.innerHTML='';
+  MOODS.forEach(m=>{
+    const btn=document.createElement('button');
+    btn.className='mood-btn'+(myVote===m.id?' voted':'');
+    btn.dataset.id=m.id;
+    btn.style.setProperty('--btn-color',m.accent);
+    btn.style.setProperty('--btn-glow',m.glow);
+    btn.innerHTML=`
+      <span class="emoji">${m.emoji}</span>
+      <span class="mood-name">${m.name}</span>
+      <div class="vote-bar-wrap"><div class="vote-bar" id="bar-${m.id}"></div></div>
+      <span class="vote-count" id="cnt-${m.id}">0</span>`;
+    btn.addEventListener('click',e=>castVote(m.id,e,btn,m));
+    grid.appendChild(btn);
+  });
+}
+
+function updateBars(){
+  const mv=mx();
+  MOODS.forEach(m=>{
+    const b=document.getElementById('bar-'+m.id), c=document.getElementById('cnt-'+m.id);
+    if(b) b.style.width=(mv>0?(votes[m.id]/mv)*100:0)+'%';
+    if(c) c.textContent=votes[m.id]+' vote'+(votes[m.id]!==1?'s':'');
+  });
+}
+
+function updateStats(){
+  document.getElementById('total-votes').textContent=tot().toLocaleString();
+  document.getElementById('your-mood-display').textContent=
+    myVote?(MOODS.find(m=>m.id===myVote)?.name||myVote):'none yet';
+  const dom=dominant(), el=document.getElementById('dominant-mood');
+  const txt=dom?`${dom.emoji} ${dom.name}`:'—';
+  if(el.textContent!==txt){
+    el.textContent=txt; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop');
+    if(dom) document.getElementById('energy-display').textContent=dom.energy;
+  }
+  updateBlendBar(); applyTheme();
+}
+
+// ── VOTE ───────────────────────────────────────────────
+function castVote(id,e,btn,mood){
+  // ripple
+  const rect=btn.getBoundingClientRect(), sz=Math.max(rect.width,rect.height);
+  const rip=document.createElement('span');
+  rip.className='ripple';
+  rip.style.cssText=`width:${sz}px;height:${sz}px;left:${e.clientX-rect.left-sz/2}px;top:${e.clientY-rect.top-sz/2}px`;
+  btn.appendChild(rip); setTimeout(()=>rip.remove(),600);
+
+  // colour effects
+  triggerFlash(mood.accent);
+  triggerRing(e.clientX,e.clientY,mood.accent);
+  for(let i=0;i<22;i++) particles.push(new P({burst:true,x:e.clientX,y:e.clientY,color:mood.particle}));
+
+  // remove old vote from Firebase
+  if(myVote && myVote !== id){
+    runTransaction(ref(db,`votes/${myVote}`), v => Math.max(0,(v||0)-1));
+    document.querySelector(`[data-id="${myVote}"]`)?.classList.remove('voted');
+  }
+
+  if(myVote === id){
+    // unvote
+    runTransaction(ref(db,`votes/${id}`), v => Math.max(0,(v||0)-1));
+    myVote=null; btn.classList.remove('voted'); localStorage.removeItem(MK);
+  } else {
+    // new vote
+    runTransaction(ref(db,`votes/${id}`), v => (v||0)+1);
+    myVote=id; btn.classList.add('voted'); localStorage.setItem(MK,id);
+  }
+}
+
+// ── REALTIME LISTENER — syncs ALL users live ──────────
+onValue(votesRef, (snapshot) => {
+  const data = snapshot.val();
+  if(data){
+    MOODS.forEach(m => { votes[m.id] = data[m.id] || 0; });
+  }
+  updateBars();
+  updateStats();
+
+  // hide loading screen on first data
+  const loader=document.getElementById('loading');
+  if(loader){ loader.style.opacity='0'; setTimeout(()=>loader.remove(),600); }
+});
+
+// ── INIT ───────────────────────────────────────────────
+buildGrid();
+</script>
+</body>
+</html>
